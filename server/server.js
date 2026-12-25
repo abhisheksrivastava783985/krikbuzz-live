@@ -1,6 +1,6 @@
-
 require("dotenv").config();
 
+const PORT = process.env.PORT || 5000;
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const express = require("express");
@@ -28,7 +28,6 @@ const io = new Server(server, {
 app.use(cors());
 app.use(express.json());
 
-const PORT = 5000;
 const MATCH_ID = "demo";
 
 let ballSequence = 0;
@@ -1075,6 +1074,7 @@ initializeDatabase()
       startSimulator();
     });
   })
-  .catch(error => {
-    console.error("Startup failed:", error.message);
-  });
+ .catch(error => {
+  console.error("Startup failed:", error);
+  process.exit(1);
+});
