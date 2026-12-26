@@ -405,6 +405,8 @@ app.post("/api/ask/:matchId", async (req, res) => {
       });
     }
 
+    const q = question.toLowerCase().trim();
+
     const matchResult = await pool.query(
       `SELECT team1, team2, runs, wickets, innings_number,
               legal_ball_count, status
@@ -418,51 +420,136 @@ app.post("/api/ask/:matchId", async (req, res) => {
       });
     }
 
+    const match = matchResult.rows[0];
+
+    const overs =
+      `${Math.floor(match.legal_ball_count / 6)}.${match.legal_ball_count % 6}`;
+
+    const runRate =
+      match.legal_ball_count > 0
+        ? (match.runs / (match.legal_ball_count / 6)).toFixed(2)
+        : "0.00";
+
+    // Current score
+    if (
+      q.includes("current score") ||
+      q.includes("score") ||
+      q.includes("how many runs") ||
+      q.includes("wickets")
+    ) {
+      return res.json({
+        answer: `${match.team1} vs ${match.team2}: ${match.runs}/${match.wickets} in ${overs} overs. Current run rate: ${runRate}.`
+      });
+    }
+
+    // Most sixes
+    if (
+      q.includes("most six") ||
+      q.includes("maximum six") ||
+      q.includes("highest six")
+    ) {
+      const sixResult = await pool.query(
+        `SELECT batsman, COUNT(*) AS sixes
+         FROM balls
+         WHERE match_id = $1
+           AND runs = 6
+           AND batsman IS NOT NULL
+         GROUP BY batsman
+         ORDER BY sixes DESC`,
+        [matchId]
+      );
+
+      if (sixResult.rows.length === 0) {
+        return res.json({
+          answer: "No sixes are recorded in the stored match data."
+        });
+      }
+
+      const highest = Number(sixResult.rows[0].sixes);
+
+      const leaders = sixResult.rows
+        .filter(row => Number(row.sixes) === highest)
+        .map(row => `${row.batsman} (${row.sixes} sixes)`);
+
+      return res.json({
+        answer: `Most sixes: ${leaders.join(", ")}.`
+      });
+    }
+
+    // Winner
+    if (
+      q.includes("who won") ||
+      q.includes("winner") ||
+      q.includes("won the match")
+    ) {
+      if (match.status === "live") {
+        return res.json({
+          answer: "The match is still live. A winner has not been decided yet."
+        });
+      }
+
+      return res.json({
+        answer: "I don't have the confirmed winner in the stored match data."
+      });
+    }
+
+    // Other questions: try AI
     const ballResult = await pool.query(
       `SELECT seq, runs, wickets, batsman, commentary, extra_type
        FROM balls
        WHERE match_id = $1
        ORDER BY seq DESC
-       LIMIT 20`,
+       LIMIT 100`,
       [matchId]
     );
 
     const matchData = {
-      match: matchResult.rows[0],
+      match,
       recentBalls: ballResult.rows.reverse()
     };
 
-    const response = await groq.chat.completions.create({
-      model: "openai/gpt-oss-120b",
-      messages: [
-        {
-          role: "system",
-          content: `You are Krikbuzz Match Assistant.
+    try {
+      const response = await groq.chat.completions.create({
+        model: "openai/gpt-oss-120b",
+        messages: [
+          {
+            role: "system",
+            content: `You are Krikbuzz Match Assistant.
 Answer ONLY using supplied stored match data.
 Never invent scores, events or statistics.
 If information is missing, say:
 "I don't have that information in the stored match data."`
-        },
-        {
-          role: "user",
-          content: `Match data: ${JSON.stringify(matchData)}
+          },
+          {
+            role: "user",
+            content: `Match data: ${JSON.stringify(matchData)}
 Question: ${question}`
-        }
-      ],
-      temperature: 0
-    });
+          }
+        ],
+        temperature: 0
+      });
 
-    res.json({
-      answer: response.choices[0].message.content.trim()
-    });
+      return res.json({
+        answer: response.choices[0].message.content.trim()
+      });
+
+    } catch (aiError) {
+      console.error("Ask Match AI unavailable:", aiError.message);
+
+      return res.json({
+        answer: "I don't have that information in the stored match data."
+      });
+    }
 
   } catch (error) {
     console.error("Ask Match error:", error.message);
+
     res.status(500).json({
       message: "Unable to answer right now"
     });
   }
 });
+
 
 // --------------------------------------------------
 // CHAT MODERATION
