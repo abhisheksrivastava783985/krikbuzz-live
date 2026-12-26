@@ -1,31 +1,42 @@
+
 # 🏏 Krikbuzz Live
 
-A real-time cricket match platform built with React, Node.js, Express, PostgreSQL and Socket.IO.
+A real-time cricket match centre built with React, Node.js, PostgreSQL, Socket.IO and AI integration.
 
-## 🚀 Features
+## 🌐 Live Demo
 
-- User Signup and Login with JWT Authentication
+- **Frontend:** https://krikbuzz-live-one-tan.vercel.app
+- **Backend:** https://krikbuzz-live-vate.onrender.com
+- **GitHub:** https://github.com/abhisheksrivastava783985/krikbuzz-live
+
+## ✨ Features
+
+- Real-time cricket scoreboard
+- Live ball-by-ball commentary
+- Automatic ball simulator
+- WebSocket-based live updates
+- User registration and login
 - Fan and Admin roles
-- Real-time cricket score updates
-- Live ball-by-ball commentary feed
-- WebSocket connection with missed-ball recovery
-- Match predictions and scoring system
-- Live prediction leaderboard
+- Over-based match predictions
+- Prediction locking and automatic scoring
+- Live leaderboard
 - Real-time chat
 - AI-powered chat moderation
-- AI Match Assistant
-- Automated ball simulator
-- PostgreSQL database persistence
+- AI cricket commentary with fallback
+- Ask the Match AI assistant
+- PostgreSQL data persistence
+- Reconnection with missed-ball recovery
 
 ## 🛠️ Tech Stack
 
-**Frontend**
+### Frontend
 - React
 - Vite
+- JavaScript
 - CSS
 - Socket.IO Client
 
-**Backend**
+### Backend
 - Node.js
 - Express.js
 - Socket.IO
@@ -33,42 +44,46 @@ A real-time cricket match platform built with React, Node.js, Express, PostgreSQ
 - JWT Authentication
 - bcryptjs
 
-**AI Integration**
+### AI Integration
 - Groq API
-- OpenAI-compatible SDK
+- AI commentary
+- AI chat moderation
+- Match question answering
+
+### Deployment
+- Vercel (Frontend)
+- Render (Backend)
+- Neon PostgreSQL (Database)
 
 ## 📁 Project Structure
 
 ```text
 krikbuzz-live/
+│
 ├── client/
-│   ├── public/
 │   ├── src/
-│   │   ├── App.jsx
-│   │   ├── App.css
-│   │   ├── index.css
-│   │   └── main.jsx
+│   ├── public/
 │   └── package.json
 │
 ├── server/
-│   ├── db.js
 │   ├── server.js
+│   ├── db.js
 │   └── package.json
 │
 ├── .gitignore
 └── README.md
 ```
 
-## ⚙️ Installation
+## ⚙️ Local Setup
 
-### 1. Clone the repository
+### 1. Clone Repository
 
 ```bash
 git clone https://github.com/abhisheksrivastava783985/krikbuzz-live.git
 cd krikbuzz-live
 ```
 
-### 2. Setup Backend
+### 2. Backend Setup
 
 ```bash
 cd server
@@ -79,77 +94,89 @@ Create a `.env` file inside the server folder:
 
 ```env
 PORT=5000
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=krikbuzz_live
-DB_USER=postgres
-DB_PASSWORD=your_database_password
-JWT_SECRET=your_secure_jwt_secret
+DATABASE_URL=your_postgresql_connection_string
+JWT_SECRET=your_jwt_secret
 GROQ_API_KEY=your_groq_api_key
 ```
 
-Never commit your `.env` file or expose API keys.
-
-### 3. Setup PostgreSQL
-
-Create a PostgreSQL database named:
-
-`krikbuzz_live`
-
-Configure the database credentials in the server `.env` file.
-
-### 4. Start Backend
-
-From the `server` directory:
+Start backend:
 
 ```bash
-node server.js
+npm start
 ```
 
-Backend runs at:
-
-`http://localhost:5000`
-
-### 5. Setup Frontend
+### 3. Frontend Setup
 
 Open another terminal:
 
 ```bash
 cd client
 npm install
+```
+
+Create a `.env` file:
+
+```env
+VITE_API_URL=http://localhost:5000
+```
+
+Start frontend:
+
+```bash
 npm run dev
 ```
 
-Frontend runs at:
+## 🔌 Main API Endpoints
 
-`http://localhost:5173`
-
-## 🔌 API
-
-| Endpoint | Purpose |
-|---|---|
-| GET `/api/health` | Server health |
-| POST `/api/auth/signup` | User registration |
-| POST `/api/auth/login` | User login |
-| GET `/api/matches` | Match listing |
-| POST `/api/predictions` | Submit prediction |
-| GET `/api/leaderboard/:matchId` | Leaderboard |
-| POST `/api/chat/:matchId` | Send chat message |
-| POST `/api/ask/:matchId` | Ask AI Match Assistant |
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /api/health | Backend health |
+| POST | /api/auth/register | User registration |
+| POST | /api/auth/login | User login |
+| GET | /api/matches | Match list |
+| GET | /api/balls/:matchId | Ball feed |
+| GET | /api/predictions/:matchId | Predictions |
+| GET | /api/leaderboard/:matchId | Leaderboard |
+| GET/POST | /api/chat/:matchId | Live chat |
+| POST | /api/ask/:matchId | Ask the Match |
+| POST | /api/admin/simulate | Admin ball simulation |
 
 ## 🔄 Real-Time Communication
 
-Krikbuzz Live uses Socket.IO to broadcast ball updates and chat messages to connected users.
+Krikbuzz Live uses Socket.IO for real-time match updates.
 
-The client reconnects using the last received ball sequence number to recover missed updates.
+WebSocket connection:
+
+```text
+/ws?matchId=demo&since=LAST_SEQUENCE
+```
+
+The server broadcasts new ball events and supports missed-ball recovery using sequence numbers.
+
+## 🧠 AI Features
+
+- AI-generated cricket commentary
+- AI-powered chat moderation
+- Match-related question answering
+
+The application also uses fallback responses when the AI provider is unavailable or rate-limited.
+
+## 🔐 Security
+
+- Password hashing with bcryptjs
+- JWT-based authentication
+- Role-based access control
+- Environment variables for secrets
+- Abuse detection in chat
 
 ## 👨‍💻 Developer
 
 **Abhishek Srivastava**
 
-GitHub: [abhisheksrivastava783985](https://github.com/abhisheksrivastava783985)
+B.Tech Computer Science & Engineering Student
 
-## 📌 Project Status
+GitHub: https://github.com/abhisheksrivastava783985
 
-Developed as part of the INDIA AI OPEN Round 2 Full Stack Developer Build Challenge.
+---
 
+Built as a real-time AI-powered cricket application.
