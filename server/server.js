@@ -753,6 +753,30 @@ async function processBall(matchId, ballData) {
     }
 
     io.to(matchId).emit("newBall", newBall);
+    // Generate AI commentary without blocking the live ball feed
+generateCommentary(newBall).then(async (aiCommentary) => {
+  if (!aiCommentary) return;
+
+  try {
+    await pool.query(
+      `UPDATE balls
+       SET commentary = $1
+       WHERE match_id = $2 AND seq = $3`,
+      [aiCommentary, matchId, newBall.seq]
+    );
+
+    io.to(matchId).emit("commentaryUpdate", {
+      seq: newBall.seq,
+      commentary: aiCommentary
+    });
+
+    console.log("AI commentary updated for ball:", newBall.seq);
+  } catch (error) {
+    console.error("Commentary update error:", error.message);
+  }
+}).catch((error) => {
+  console.error("AI commentary failed:", error.message);
+});
 
     if (completedOverNumber !== null) {
       try {
@@ -889,7 +913,7 @@ Use only the supplied ball data. Do not invent events.`
 
   } catch (error) {
     console.log("AI commentary unavailable:", error.message);
-    return ball.commentary;
+    return null;
   }
 }
 
