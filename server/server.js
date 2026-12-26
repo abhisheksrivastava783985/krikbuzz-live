@@ -43,6 +43,7 @@ const matches = [
     status: "live",
     runs: 186,
     wickets: 4,
+    inningsNumber: 1,
     overs: "28.3",
     runRate: 0
   }
@@ -230,7 +231,7 @@ app.get("/api/auth/me", authenticateToken, async (req, res) => {
 // PREDICTION SCORING
 // --------------------------------------------------
 
-async function scoreCompletedOver(matchId, overNumber, totalRuns) {
+async function scoreCompletedOver(matchId, inningsNumber, overNumber, totalRuns) {
   const actualBucket =
     totalRuns <= 5 ? "0-5" :
     totalRuns <= 10 ? "6-10" : "11+";
@@ -238,8 +239,10 @@ async function scoreCompletedOver(matchId, overNumber, totalRuns) {
   const result = await pool.query(
     `SELECT id, prediction
      FROM predictions
-     WHERE match_id = $1 AND over_number = $2`,
-    [matchId, overNumber]
+     WHERE match_id = $1
+       AND innings_number = $2
+       AND over_number = $3`,
+    [matchId, inningsNumber, overNumber]
   );
 
   const buckets = ["0-5", "6-10", "11+"];
@@ -248,8 +251,7 @@ async function scoreCompletedOver(matchId, overNumber, totalRuns) {
     const predictedIndex = buckets.indexOf(item.prediction);
     const actualIndex = buckets.indexOf(actualBucket);
 
-    const points =
-      predictedIndex === actualIndex ? 10 :
+    const points = predictedIndex === actualIndex ? 10 :
       Math.abs(predictedIndex - actualIndex) === 1 ? 3 : 0;
 
     await pool.query(
@@ -260,6 +262,7 @@ async function scoreCompletedOver(matchId, overNumber, totalRuns) {
 
   console.log(
     "Prediction scoring completed:",
+    inningsNumber,
     overNumber,
     actualBucket
   );
@@ -272,7 +275,6 @@ async function scoreCompletedOver(matchId, overNumber, totalRuns) {
 app.post("/api/predictions", authenticateToken, async (req, res) => {
   try {
     const { matchId, prediction } = req.body;
-
     const validPredictions = ["0-5", "6-10", "11+"];
 
     if (!matchId || !validPredictions.includes(prediction)) {
@@ -282,7 +284,8 @@ app.post("/api/predictions", authenticateToken, async (req, res) => {
     }
 
     const matchResult = await pool.query(
-      "SELECT legal_ball_count FROM matches WHERE id = $1",
+      `SELECT legal_ball_count, innings_number, wickets
+       FROM matches WHERE id = $1`,
       [matchId]
     );
 
@@ -293,6 +296,14 @@ app.post("/api/predictions", authenticateToken, async (req, res) => {
     }
 
     const count = Number(matchResult.rows[0].legal_ball_count);
+    const inningsNumber = Number(matchResult.rows[0].innings_number);
+    const wickets = Number(matchResult.rows[0].wickets);
+
+    if (wickets >= 10) {
+      return res.status(403).json({
+        message: "Innings completed. Predictions are locked."
+      });
+    }
 
     if (count % 6 !== 0) {
       return res.status(403).json({
@@ -304,12 +315,12 @@ app.post("/api/predictions", authenticateToken, async (req, res) => {
 
     const result = await pool.query(
       `INSERT INTO predictions
-       (user_id, match_id, over_number, prediction)
-       VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id, match_id, over_number)
+       (user_id, match_id, innings_number, over_number, prediction)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (user_id, match_id, innings_number, over_number)
        DO NOTHING
        RETURNING *`,
-      [req.user.id, matchId, targetOver, prediction]
+      [req.user.id, matchId, inningsNumber, targetOver, prediction]
     );
 
     if (result.rows.length === 0) {
@@ -335,10 +346,10 @@ app.get(
   async (req, res) => {
     try {
       const result = await pool.query(
-        `SELECT over_number, prediction, points
+        `SELECT innings_number, over_number, prediction, points
          FROM predictions
          WHERE user_id = $1 AND match_id = $2
-         ORDER BY over_number ASC`,
+         ORDER BY innings_number ASC, over_number ASC`,
         [req.user.id, req.params.matchId]
       );
 
@@ -352,7 +363,7 @@ app.get(
 );
 
 // --------------------------------------------------
-// LEADERBOARD (ONE ROUTE ONLY)
+// LEADERBOARD
 // --------------------------------------------------
 
 app.get("/api/leaderboard/:matchId", async (req, res) => {
@@ -395,7 +406,7 @@ app.post("/api/ask/:matchId", async (req, res) => {
     }
 
     const matchResult = await pool.query(
-      `SELECT team1, team2, runs, wickets,
+      `SELECT team1, team2, runs, wickets, innings_number,
               legal_ball_count, status
        FROM matches WHERE id = $1`,
       [matchId]
@@ -632,16 +643,15 @@ async function processBall(matchId, ballData) {
     let newBall;
     let completedOverNumber = null;
     let completedOverRuns = 0;
+    let completedInningsNumber = null;
     let updatedMatch;
 
     try {
       await client.query("BEGIN");
 
       const matchResult = await client.query(
-        `SELECT id, runs, wickets, legal_ball_count
-         FROM matches
-         WHERE id = $1
-         FOR UPDATE`,
+        `SELECT id, runs, wickets, legal_ball_count, innings_number
+         FROM matches WHERE id = $1 FOR UPDATE`,
         [matchId]
       );
 
@@ -651,10 +661,25 @@ async function processBall(matchId, ballData) {
 
       const savedMatch = matchResult.rows[0];
 
+      let inningsNumber = Number(savedMatch.innings_number || 1);
+      let inningsRuns = Number(savedMatch.runs);
+      let inningsWickets = Number(savedMatch.wickets);
+      let nextLegalCount = Number(savedMatch.legal_ball_count);
+      let nextOverRuns = currentOverRuns;
+
+      // Start a fresh innings after all ten wickets fall.
+      if (inningsWickets >= 10) {
+        inningsNumber += 1;
+        inningsRuns = 0;
+        inningsWickets = 0;
+        nextLegalCount = 0;
+        nextOverRuns = 0;
+        currentOverRuns = 0;
+      }
+
       const nextSequence = await client.query(
         `SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq
-         FROM balls
-         WHERE match_id = $1`,
+         FROM balls WHERE match_id = $1`,
         [matchId]
       );
 
@@ -667,9 +692,6 @@ async function processBall(matchId, ballData) {
       const isLegalBall =
         extraType !== "wide" && extraType !== "no-ball";
 
-      let nextLegalCount = Number(savedMatch.legal_ball_count);
-      let nextOverRuns = currentOverRuns;
-
       const completedOver =
         isLegalBall && nextLegalCount % 6 === 5;
 
@@ -679,8 +701,13 @@ async function processBall(matchId, ballData) {
         nextLegalCount++;
       }
 
+      const nextRuns = inningsRuns + runs;
+      const nextWickets = inningsWickets + wickets;
+      const inningsEnded = nextWickets >= 10;
+
       newBall = {
         seq,
+        inningsNumber,
         runs,
         wickets,
         batsman: ballData.batsman || "Unknown",
@@ -689,16 +716,15 @@ async function processBall(matchId, ballData) {
         timestamp: new Date()
       };
 
-      const nextRuns = Number(savedMatch.runs) + runs;
-      const nextWickets = Number(savedMatch.wickets) + wickets;
-
       await client.query(
         `INSERT INTO balls
-         (match_id, seq, runs, wickets, batsman, commentary, extra_type)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         (match_id, seq, innings_number, runs, wickets,
+          batsman, commentary, extra_type)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [
           matchId,
           seq,
+          inningsNumber,
           runs,
           wickets,
           newBall.batsman,
@@ -711,9 +737,10 @@ async function processBall(matchId, ballData) {
         `UPDATE matches
          SET runs = $1,
              wickets = $2,
-             legal_ball_count = $3
-         WHERE id = $4`,
-        [nextRuns, nextWickets, nextLegalCount, matchId]
+             legal_ball_count = $3,
+             innings_number = $4
+         WHERE id = $5`,
+        [nextRuns, nextWickets, nextLegalCount, inningsNumber, matchId]
       );
 
       await client.query("COMMIT");
@@ -722,10 +749,27 @@ async function processBall(matchId, ballData) {
       legalBallCount = nextLegalCount;
       currentOverRuns = nextOverRuns;
 
+      if (completedOver) {
+        completedOverNumber = Math.floor(nextLegalCount / 6);
+        completedOverRuns = currentOverRuns;
+        completedInningsNumber = inningsNumber;
+        currentOverRuns = 0;
+
+      } else if (inningsEnded) {
+        // Score the final incomplete over when the tenth wicket falls.
+        completedOverNumber =
+          Math.floor((nextLegalCount - (isLegalBall ? 1 : 0)) / 6) + 1;
+
+        completedOverRuns = currentOverRuns;
+        completedInningsNumber = inningsNumber;
+        currentOverRuns = 0;
+      }
+
       updatedMatch = {
         ...matches.find(m => m.id === matchId),
         runs: nextRuns,
         wickets: nextWickets,
+        inningsNumber,
         overs: `${Math.floor(nextLegalCount / 6)}.${nextLegalCount % 6}`,
         runRate: nextLegalCount > 0
           ? Number((nextRuns / (nextLegalCount / 6)).toFixed(2))
@@ -738,12 +782,6 @@ async function processBall(matchId, ballData) {
         matches[matchIndex] = updatedMatch;
       }
 
-      if (completedOver) {
-        completedOverNumber = Math.floor(nextLegalCount / 6);
-        completedOverRuns = currentOverRuns;
-        currentOverRuns = 0;
-      }
-
     } catch (error) {
       await client.query("ROLLBACK");
       throw error;
@@ -753,46 +791,48 @@ async function processBall(matchId, ballData) {
     }
 
     io.to(matchId).emit("newBall", newBall);
-   // AI commentary with rate-limit protection
-const now = Date.now();
 
-if (!global.lastCommentaryRequest ||
-    now - global.lastCommentaryRequest >= 15000) {
+    // AI commentary with rate-limit protection.
+    const now = Date.now();
 
-  global.lastCommentaryRequest = now;
+    if (
+      !global.lastCommentaryRequest ||
+      now - global.lastCommentaryRequest >= 15000
+    ) {
+      global.lastCommentaryRequest = now;
 
-  generateCommentary(newBall).then(async (aiCommentary) => {
-    if (!aiCommentary) return;
+      generateCommentary(newBall).then(async aiCommentary => {
+        if (!aiCommentary) return;
 
-    try {
-      await pool.query(
-        `UPDATE balls SET commentary = $1
-         WHERE match_id = $2 AND seq = $3`,
-        [aiCommentary, matchId, newBall.seq]
-      );
+        try {
+          await pool.query(
+            `UPDATE balls SET commentary = $1
+             WHERE match_id = $2 AND seq = $3`,
+            [aiCommentary, matchId, newBall.seq]
+          );
 
-      io.to(matchId).emit("commentaryUpdate", {
-        seq: newBall.seq,
-        commentary: aiCommentary
+          io.to(matchId).emit("commentaryUpdate", {
+            seq: newBall.seq,
+            commentary: aiCommentary
+          });
+
+        } catch (error) {
+          console.error("Commentary update error:", error.message);
+        }
+      }).catch(error => {
+        console.error("AI commentary failed:", error.message);
       });
-
-      console.log("AI commentary updated:", newBall.seq);
-
-    } catch (error) {
-      console.error("Commentary update error:", error.message);
     }
-  }).catch((error) => {
-    console.error("AI commentary failed:", error.message);
-  });
-}
 
     if (completedOverNumber !== null) {
       try {
         await scoreCompletedOver(
           matchId,
+          completedInningsNumber,
           completedOverNumber,
           completedOverRuns
         );
+
       } catch (error) {
         console.error("Prediction scoring error:", error.message);
       }
@@ -818,7 +858,8 @@ app.get("/api/matches/:id/balls", async (req, res) => {
     const since = Number(req.query.since) || 0;
 
     const result = await pool.query(
-      `SELECT seq, runs, wickets, batsman, commentary,
+      `SELECT seq, innings_number AS "inningsNumber",
+              runs, wickets, batsman, commentary,
               extra_type AS "extraType"
        FROM balls
        WHERE match_id = $1 AND seq > $2
@@ -921,6 +962,7 @@ Use only the supplied ball data. Do not invent events.`
 
   } catch (error) {
     console.log("AI commentary unavailable:", error.message);
+
     return `The batter scores ${ball.runs} run${ball.runs === 1 ? "" : "s"} on this delivery.`;
   }
 }
@@ -937,16 +979,6 @@ function startSimulator() {
       const match = matches.find(m => m.id === MATCH_ID);
 
       if (!match) return;
-
-      // Continuous demo match
-      if (match.wickets >= 10) {
-        match.wickets = 0;
-
-        await pool.query(
-          "UPDATE matches SET wickets = 0 WHERE id = $1",
-          [MATCH_ID]
-        );
-      }
 
       const runsOptions = [0, 1, 2, 3, 4, 6];
 
@@ -1004,7 +1036,8 @@ io.on("connection", async (socket) => {
 
   try {
     const result = await pool.query(
-      `SELECT seq, runs, wickets, batsman, commentary,
+      `SELECT seq, innings_number AS "inningsNumber",
+              runs, wickets, batsman, commentary,
               extra_type AS "extraType"
        FROM balls
        WHERE match_id = $1 AND seq > $2
@@ -1037,7 +1070,7 @@ async function initializeDatabase() {
   );
 
   const result = await pool.query(
-    `SELECT runs, wickets, legal_ball_count, status
+    `SELECT runs, wickets, legal_ball_count, innings_number, status
      FROM matches WHERE id = $1`,
     [MATCH_ID]
   );
@@ -1046,6 +1079,7 @@ async function initializeDatabase() {
 
   matches[0].runs = Number(savedMatch.runs);
   matches[0].wickets = Number(savedMatch.wickets);
+  matches[0].inningsNumber = Number(savedMatch.innings_number || 1);
   matches[0].status = savedMatch.status;
 
   legalBallCount = Number(savedMatch.legal_ball_count);
@@ -1069,9 +1103,9 @@ async function initializeDatabase() {
     const recentBalls = await pool.query(
       `SELECT runs, extra_type
        FROM balls
-       WHERE match_id = $1
+       WHERE match_id = $1 AND innings_number = $2
        ORDER BY seq DESC`,
-      [MATCH_ID]
+      [MATCH_ID, matches[0].inningsNumber]
     );
 
     for (const ball of recentBalls.rows) {
@@ -1102,11 +1136,10 @@ initializeDatabase()
     server.listen(PORT, () => {
       console.log(`Krikbuzz server running on port ${PORT}`);
 
-      // Final demo simulator speed: 3 seconds
       startSimulator();
     });
   })
- .catch(error => {
-  console.error("Startup failed:", error);
-  process.exit(1);
-});
+  .catch(error => {
+    console.error("Startup failed:", error);
+    process.exit(1);
+  });
