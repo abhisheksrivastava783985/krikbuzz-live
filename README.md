@@ -180,3 +180,46 @@ GitHub: https://github.com/abhisheksrivastava783985
 ---
 
 Built as a real-time AI-powered cricket application.
+
+## 🧪 Testing & Feature Status
+
+| Feature | Status |
+|---|---|
+| User Signup and Login | Working |
+| Live Match Scoreboard | Working |
+| Ball-by-ball Updates | Working |
+| WebSocket Reconnection | Working |
+| Match Predictions | Working |
+| Prediction Scoring | Working |
+| Leaderboard | Working |
+| Real-time Chat | Working |
+| AI Chat Moderation | Working |
+| AI Commentary with Fallback | Working |
+| Ask the Match | Working |
+
+## 🔑 Test Login
+
+Users can create a test account using the Signup page.
+
+- Fan account: Register through the application.
+- Admin account: Admin role is assigned through the database.
+
+No shared passwords or credentials are published.
+
+## 🤖 AI Usage Log
+
+AI tools were used during development for coding assistance, debugging, understanding errors, improving implementation and documentation.
+
+Groq API is integrated for:
+- AI-generated cricket commentary.
+- Chat message moderation.
+- Ask the Match question answering.
+
+Fallback responses are implemented for AI provider rate limits or service unavailability.
+
+## ⚖️ Architecture Trade-offs
+
+- PostgreSQL provides persistent storage for match data and user activity.
+- Socket.IO enables real-time updates and missed-event recovery.
+- AI requests use fallback handling to keep core functionality available during API outages.
+- The application uses a simulated live match for continuous demonstration.
