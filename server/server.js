@@ -753,30 +753,38 @@ async function processBall(matchId, ballData) {
     }
 
     io.to(matchId).emit("newBall", newBall);
-    // Generate AI commentary without blocking the live ball feed
-generateCommentary(newBall).then(async (aiCommentary) => {
-  if (!aiCommentary) return;
+   // AI commentary with rate-limit protection
+const now = Date.now();
 
-  try {
-    await pool.query(
-      `UPDATE balls
-       SET commentary = $1
-       WHERE match_id = $2 AND seq = $3`,
-      [aiCommentary, matchId, newBall.seq]
-    );
+if (!global.lastCommentaryRequest ||
+    now - global.lastCommentaryRequest >= 15000) {
 
-    io.to(matchId).emit("commentaryUpdate", {
-      seq: newBall.seq,
-      commentary: aiCommentary
-    });
+  global.lastCommentaryRequest = now;
 
-    console.log("AI commentary updated for ball:", newBall.seq);
-  } catch (error) {
-    console.error("Commentary update error:", error.message);
-  }
-}).catch((error) => {
-  console.error("AI commentary failed:", error.message);
-});
+  generateCommentary(newBall).then(async (aiCommentary) => {
+    if (!aiCommentary) return;
+
+    try {
+      await pool.query(
+        `UPDATE balls SET commentary = $1
+         WHERE match_id = $2 AND seq = $3`,
+        [aiCommentary, matchId, newBall.seq]
+      );
+
+      io.to(matchId).emit("commentaryUpdate", {
+        seq: newBall.seq,
+        commentary: aiCommentary
+      });
+
+      console.log("AI commentary updated:", newBall.seq);
+
+    } catch (error) {
+      console.error("Commentary update error:", error.message);
+    }
+  }).catch((error) => {
+    console.error("AI commentary failed:", error.message);
+  });
+}
 
     if (completedOverNumber !== null) {
       try {
