@@ -921,7 +921,7 @@ Use only the supplied ball data. Do not invent events.`
 
   } catch (error) {
     console.log("AI commentary unavailable:", error.message);
-    return null;
+    return `The batter scores ${ball.runs} run${ball.runs === 1 ? "" : "s"} on this delivery.`;
   }
 }
 
