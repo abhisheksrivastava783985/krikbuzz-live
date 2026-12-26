@@ -1,99 +1,144 @@
-# Krikbuzz Live — System Architecture
+
+# Krikbuzz Live – System Architecture
 
 ## 1. Overview
 
-Krikbuzz Live is a full-stack real-time cricket platform. It uses React for the frontend, Express for REST APIs, Socket.IO for real-time communication, PostgreSQL for persistent storage and Groq for AI-powered features.
+Krikbuzz Live is a real-time cricket match centre built using a client-server architecture.
 
-## 2. System Architecture
+The application combines a React frontend, Node.js backend, PostgreSQL database, Socket.IO real-time communication and AI-powered features.
+
+## 2. High-Level Architecture
 
 ```text
-             USER BROWSER
-                  |
-                  v
-           REACT FRONTEND
-                  |
-          HTTP + Socket.IO
-                  |
-                  v
-          NODE.JS / EXPRESS
-             /         \
-            /           \
-           v             v
-     REST APIs       SOCKET.IO
-           |             |
-           v             v
-      POSTGRESQL     LIVE EVENTS
-           |
-           v
-      STORED DATA
-           |
-           v
-       GROQ AI API
+             USER
+              |
+              v
+       REACT FRONTEND
+          (Vercel)
+              |
+       HTTP REST APIs
+              |
+              v
+       NODE.JS + EXPRESS
+           (Render)
+              |
+      +-------+--------+
+      |       |        |
+      v       v        v
+  PostgreSQL Socket.IO Groq AI
+    (Neon)   Server    API
+      |       |        |
+      v       v        v
+  Persistent Live     AI
+    Data    Updates Features
 ```
 
-## 3. Main Components
+## 3. Frontend Architecture
 
-### Frontend
-- Displays live match score and ball feed.
-- Handles authentication and user sessions.
-- Provides prediction, leaderboard and chat interfaces.
-- Connects to backend through Socket.IO.
+**Technology:** React, Vite, JavaScript, CSS and Socket.IO Client.
 
-### Backend
-- Provides REST API endpoints.
-- Validates authentication using JWT.
-- Handles fan/admin authorization.
-- Processes ball updates.
-- Manages predictions and leaderboard scoring.
-- Handles chat and AI moderation.
+Responsibilities:
 
-### Database
-PostgreSQL stores:
-- Matches
-- Ball-by-ball records
-- Users
-- Predictions
-- Chat messages
+- Display live cricket scoreboard.
+- Show ball-by-ball commentary.
+- Handle user registration and login.
+- Display match predictions and leaderboard.
+- Provide real-time chat.
+- Allow users to ask questions about the match.
+- Receive live updates through Socket.IO.
 
-### AI Integration
-Groq API is used for AI-powered features such as match questions, commentary and chat moderation.
+## 4. Backend Architecture
 
-## 4. Real-Time Ball Processing
+**Technology:** Node.js, Express.js and Socket.IO.
 
-1. Simulator or authorized admin submits a ball.
-2. Backend serializes ball writes.
-3. Database transaction locks the match record.
-4. Backend assigns the next sequence number.
-5. Score and ball data are updated.
-6. Socket.IO broadcasts the new ball.
-7. Connected clients update their live match interface.
+The backend handles:
 
-## 5. Reconnection and Recovery
+- REST API requests.
+- Authentication and authorization.
+- Match and ball management.
+- Prediction submission and scoring.
+- Chat message processing.
+- AI moderation and commentary.
+- Ask the Match requests.
+- Real-time event broadcasting.
 
-Each ball has an increasing sequence number.
+## 5. Database Design
 
-When a client reconnects, it sends its last received sequence number through the Socket.IO connection query.
+**Database:** PostgreSQL (Neon)
 
-The backend replays missed balls in sequence order.
+Main tables:
 
-## 6. Prediction System
+| Table | Purpose |
+|---|---|
+| matches | Match information and scoreboard |
+| users | User accounts and roles |
+| balls | Persistent ball-by-ball records |
+| predictions | User predictions and points |
+| chat_messages | Stored chat messages |
 
-- Fans submit one prediction per over.
+Important database constraints and indexes help maintain data consistency and efficient retrieval.
+
+## 6. Real-Time Match Flow
+
+1. The simulator generates a new ball.
+2. The backend processes and stores the ball in PostgreSQL.
+3. The match scoreboard is updated.
+4. A unique sequence number is assigned.
+5. Socket.IO broadcasts the new ball to connected clients.
+6. The frontend updates the scoreboard and ball feed.
+
+The application uses sequence numbers to maintain ball ordering and recover missed events after reconnection.
+
+## 7. Prediction System
+
+- Users submit predictions before an over starts.
+- Available prediction categories are 0–5, 6–10 and 11+.
 - Predictions are locked when the over starts.
-- Exact prediction earns 10 points.
-- Adjacent prediction earns 3 points.
-- Other predictions earn 0 points.
+- Each user can submit one prediction per over and innings.
+- Completed overs trigger automatic scoring.
+- Exact predictions receive 10 points.
+- Adjacent predictions receive 3 points.
+- Scores are stored in PostgreSQL and displayed on the leaderboard.
 
-## 7. Security
+## 8. Chat and AI Moderation
 
-- Password hashing with bcryptjs.
-- JWT-based authentication.
-- Admin route protection.
-- Chat rate limiting.
-- AI-based message moderation.
-- Environment variables for credentials and API keys.
+The chat system uses Socket.IO and PostgreSQL.
 
-## 8. Data Flow
+- Messages are stored persistently.
+- Messages are broadcast to connected users.
+- Rate limiting restricts excessive messages.
+- AI moderation checks messages before acceptance.
+- Rejected abusive messages return HTTP 422.
 
-The frontend communicates with the backend using HTTP requests and Socket.IO. The backend processes business logic, stores persistent records in PostgreSQL and broadcasts real-time events to connected clients.
+## 9. AI Integration
 
+The application integrates the Groq API for:
+
+- Ball-by-ball AI commentary.
+- Chat moderation.
+- Ask the Match question answering.
+
+AI features use fallback handling when the external AI provider is unavailable or rate-limited.
+
+Ask the Match can also answer selected questions directly from stored database information.
+
+## 10. Authentication and Security
+
+- User passwords are hashed using bcryptjs.
+- JWT tokens are used for authentication.
+- Fan and Admin roles control access.
+- Sensitive configuration is stored in environment variables.
+- Backend endpoints validate incoming requests.
+
+## 11. Deployment Architecture
+
+| Component | Platform |
+|---|---|
+| Frontend | Vercel |
+| Backend | Render |
+| Database | Neon PostgreSQL |
+| AI Provider | Groq |
+
+## 12. Conclusion
+
+Krikbuzz Live demonstrates the integration of real-time communication, persistent database storage, authentication, prediction systems and AI-powered functionality in a full-stack cricket application.
